@@ -1,5 +1,3 @@
-META.yml
-
 blib/
 
 inc/
@@ -19,9 +17,7 @@ xshelper.h
 tags
 pm_to_blib
 blib/
-META.yml
 MYMETA.*
-META.yml
 README
 ^inc/
 /.build
