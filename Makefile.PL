@@ -1,4 +1,4 @@
-use 5.008009;
+use 5.014000;
 use ExtUtils::MakeMaker;
 
 WriteMakefile(
@@ -6,7 +6,7 @@ WriteMakefile(
     VERSION_FROM   => 'lib/URI/XSEscape.pm',
     ABSTRACT_FROM  => 'lib/URI/XSEscape.pm',
     LICENSE        => 'mit',
-    MIN_PERL_VERSION => 5.008009,
+    MIN_PERL_VERSION => 5.014000,
     PREREQ_PM      => {
         'XSLoader'    => 0,
     },

@@ -163,8 +163,142 @@ static void do_unescape(pTHX_ SV* tgt, SV* string)
     finish_target(aTHX_ tgt, got);
 }
 
+/*
+ * Calls with a single argument, that is the usual case, are compiled to a
+ * single op that does not need a sub call, nor arguments on the stack, nor
+ * a new SV for the result. See ck_one_arg below.
+ */
+#define DEFINE_PP(name, func) \
+    static OP* name(pTHX) \
+    { \
+        dSP; \
+        dTARGET; \
+        SV* sv = TOPs; \
+        SvGETMAGIC(sv); \
+        if (!SvOK(sv)) { \
+            SETs(&PL_sv_undef); \
+        } else { \
+            if (sv == TARG) { \
+                sv = sv_mortalcopy(sv); \
+            } \
+            func(aTHX_ TARG, sv); \
+            SETs(TARG); \
+        } \
+        RETURN; \
+    }
+
+DEFINE_PP(pp_uri_escape, do_escape)
+DEFINE_PP(pp_uri_escape_utf8, do_escape_utf8)
+DEFINE_PP(pp_uri_unescape, do_unescape)
+
+static XOP xop_uri_escape;
+static XOP xop_uri_escape_utf8;
+static XOP xop_uri_unescape;
+
+static int is_scalar_op(const OP* o)
+{
+    /* only ops that always give exactly one value, in any context */
+    switch (o->op_type) {
+    case OP_CONST:
+    case OP_PADSV:
+    case OP_RV2SV:
+    case OP_AELEM:
+    case OP_HELEM:
+    case OP_CONCAT:
+    case OP_STRINGIFY:
+    case OP_JOIN:
+    case OP_SPRINTF:
+    case OP_SUBSTR:
+    case OP_LC:
+    case OP_UC:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static OP* ck_one_arg(pTHX_ OP* entersubop, Perl_ppaddr_t pp)
+{
+    OP* pushop;
+    OP* aop;
+    OP* cvop;
+    OP* newop;
+
+    /* In all the cases we do not take care of, the usual processing of the
+     * arguments has to happen, as if there was no call checker at all. */
+    if (entersubop->op_private & OPpENTERSUB_AMPER) {
+        return ck_entersub_args_list(entersubop);
+    }
+
+    pushop = cUNOPx(entersubop)->op_first;
+    if (!OpHAS_SIBLING(pushop)) {
+        pushop = cUNOPx(pushop)->op_first;
+    }
+    aop = OpSIBLING(pushop);
+    if (!aop || !OpHAS_SIBLING(aop)) {
+        return ck_entersub_args_list(entersubop);      /* no arguments */
+    }
+    cvop = OpSIBLING(aop);
+    if (OpHAS_SIBLING(cvop)) {
+        return ck_entersub_args_list(entersubop);      /* more than one argument */
+    }
+    if (!is_scalar_op(aop)) {
+        return ck_entersub_args_list(entersubop);      /* something that could be a list */
+    }
+
+    OpMORESIB_set(pushop, cvop);
+    OpLASTSIB_set(aop, NULL);
+    newop = newUNOP(OP_CUSTOM, 0, op_contextualize(aop, G_SCALAR));
+    newop->op_ppaddr = pp;
+    newop->op_targ = pad_alloc(OP_CUSTOM, SVs_PADTMP);
+    op_free(entersubop);
+    return newop;
+}
+
+static OP* ck_uri_escape(pTHX_ OP* o, GV* namegv, SV* ckobj)
+{
+    PERL_UNUSED_ARG(namegv);
+    PERL_UNUSED_ARG(ckobj);
+    return ck_one_arg(aTHX_ o, pp_uri_escape);
+}
+
+static OP* ck_uri_escape_utf8(pTHX_ OP* o, GV* namegv, SV* ckobj)
+{
+    PERL_UNUSED_ARG(namegv);
+    PERL_UNUSED_ARG(ckobj);
+    return ck_one_arg(aTHX_ o, pp_uri_escape_utf8);
+}
+
+static OP* ck_uri_unescape(pTHX_ OP* o, GV* namegv, SV* ckobj)
+{
+    PERL_UNUSED_ARG(namegv);
+    PERL_UNUSED_ARG(ckobj);
+    return ck_one_arg(aTHX_ o, pp_uri_unescape);
+}
+
+static void setup_op(pTHX_ const char* sub, const char* desc,
+                     XOP* xop, Perl_ppaddr_t pp, Perl_call_checker ck)
+{
+    CV* cv = get_cv(sub, 0);
+    XopENTRY_set(xop, xop_name, sub + sizeof("URI::XSEscape::") - 1);
+    XopENTRY_set(xop, xop_desc, desc);
+    XopENTRY_set(xop, xop_class, OA_UNOP);
+    Perl_custom_op_register(aTHX_ pp, xop);
+    if (cv) {
+        cv_set_call_checker(cv, ck, (SV*) cv);
+    }
+}
+
 MODULE = URI::XSEscape        PACKAGE = URI::XSEscape
 PROTOTYPES: DISABLE
+
+BOOT:
+    setup_op(aTHX_ "URI::XSEscape::uri_escape", "URI escape",
+             &xop_uri_escape, pp_uri_escape, ck_uri_escape);
+    setup_op(aTHX_ "URI::XSEscape::uri_escape_utf8", "URI escape UTF-8",
+             &xop_uri_escape_utf8, pp_uri_escape_utf8, ck_uri_escape_utf8);
+    setup_op(aTHX_ "URI::XSEscape::uri_unescape", "URI unescape",
+             &xop_uri_unescape, pp_uri_unescape, ck_uri_unescape);
 
 #################################################################
 

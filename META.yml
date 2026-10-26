@@ -23,7 +23,7 @@ no_index:
     - inc
 requires:
   XSLoader: '0'
-  perl: '5.008009'
+  perl: '5.014000'
 resources:
   repository: https://github.com/gonzus/uri-xsescape
 version: '0.002000'
