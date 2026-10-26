@@ -93,8 +93,7 @@ foreach my $input (@cases) {
         my $up = $input;
         utf8::upgrade($up);
         $ok &= check(uri_escape($up), $want_e, 'uri_escape (upgraded)', $input);
-        $ok &= check(uri_unescape($up), $want_u, 'uri_unescape (upgraded, bytes)', $input)
-            if $input !~ /[\x80-\xff]/;
+        $ok &= check(uri_unescape($up), $want_u, 'uri_unescape (upgraded)', $input, 1);
         $ok &= check(uri_escape_utf8($up), ref_escape(utf8_of($input)), 'uri_escape_utf8 (upgraded)', $input);
     }
 }
@@ -106,6 +105,28 @@ sub utf8_of {
     my $copy = $s;
     utf8::encode($copy);    # as characters, like URI::Escape::uri_escape_utf8
     return $copy;
+}
+
+# Strings with characters (not only bytes): same result as URI::Escape
+{
+    my @chars = ('a', '%', '4', '1', 'D', '0', 'B', 'F', "\0", "\xe9", "\x{442}", "\x{263A}", "\x{1F600}");
+    my $same = 1;
+    my $n = 0;
+    for (1 .. $iter) {
+        my $str = join '', map { $chars[ int(rand(@chars)) ] } 1 .. int(rand(14));
+        utf8::upgrade($str);
+        my $want = ref_unescape($str);
+        my $got = uri_unescape($str);
+        my $got_call = URI::XSEscape::uri_unescape($str);
+        ++$n;
+        next if $got eq $want && $got_call eq $want && length($got) == length($want);
+        $same = 0;
+        diag(sprintf('uri_unescape of characters %vX: got %vX, want %vX', $str, $got, $want));
+        last;
+    }
+    ok($same, "uri_unescape of $n strings with characters");
+    is(uri_unescape("\x{43F}\x{440}%20\x{438}%41"), "\x{43F}\x{440} \x{438}A", 'cyrillic');
+    is(uri_unescape("\x{43F}%C3%A9"), "\x{43F}\xC3\xA9", 'bytes decoded from a string with characters are characters');
 }
 
 # The same op is executed many times and its results kept: they must not be

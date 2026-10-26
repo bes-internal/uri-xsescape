@@ -155,12 +155,17 @@ static void do_unescape(pTHX_ SV* tgt, SV* string)
     }
     sstr = SvPV_nomg_const(string, slen);
     out = prepare_target(aTHX_ tgt, slen);
-    got = uri_decode_raw(sstr, slen, out);
+    /* a string with characters, not bytes, gives a string with characters */
+    got = SvUTF8(string) ? uri_decode_utf8_raw(sstr, slen, out)
+                         : uri_decode_raw(sstr, slen, out);
     if (got > slen) {
         croak("URI::XSEscape internal error: wrote %lu bytes for %lu",
               (unsigned long) got, (unsigned long) slen);
     }
     finish_target(aTHX_ tgt, got);
+    if (SvUTF8(string)) {
+        SvUTF8_on(tgt);
+    }
 }
 
 /*

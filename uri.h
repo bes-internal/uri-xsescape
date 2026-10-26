@@ -19,6 +19,11 @@
 size_t uri_encode_size(const char* src, size_t length);
 size_t uri_encode_raw(const char* src, size_t length, char* tgt);
 size_t uri_decode_raw(const char* src, size_t length, char* tgt);
+/*
+ * Like uri_decode_raw, for source and target in UTF-8: a byte decoded from
+ * %XY is a character (U+0000 ~ U+00FF), so it is written as UTF-8.
+ */
+size_t uri_decode_utf8_raw(const char* src, size_t length, char* tgt);
 
 Buffer* uri_decode(Buffer* src, int length,
                    Buffer* tgt);

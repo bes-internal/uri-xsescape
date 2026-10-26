@@ -76,6 +76,33 @@ size_t uri_decode_raw(const char* src, size_t length, char* tgt)
     return t;
 }
 
+size_t uri_decode_utf8_raw(const char* src, size_t length, char* tgt)
+{
+    size_t s = 0;
+    size_t t = 0;
+
+    while (s < length) {
+        if (src[s] == '%' && (length - s) >= 3) {
+            unsigned char hi = uri_decode_tbl[(unsigned char) src[s+1]];
+            unsigned char lo = uri_decode_tbl[(unsigned char) src[s+2]];
+            if (((hi | lo) & 0xF0) == 0) {
+                unsigned char b = (unsigned char) MAKE_BYTE(hi, lo);
+                if (b < 0x80) {
+                    tgt[t++] = (char) b;
+                } else {
+                    /* 3 characters in source, 2 bytes in target */
+                    tgt[t++] = (char) (0xC0 | (b >> 6));
+                    tgt[t++] = (char) (0x80 | (b & 0x3F));
+                }
+                s += 3;
+                continue;
+            }
+        }
+        tgt[t++] = src[s++];
+    }
+    return t;
+}
+
 Buffer* uri_decode(Buffer* src, int length,
                    Buffer* tgt)
 {
