@@ -24,4 +24,5 @@ t/23_escape_utf8.t
 t/24_escape_uppercase.t
 t/compat-escape.t
 t/30_unescape.t
+t/40_fuzz.t
 tools/bench.pl
