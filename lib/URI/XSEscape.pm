@@ -1,132 +1,61 @@
 package URI::XSEscape;
 
-use strict;
-use warnings;
+# This module is meant to be loaded by short-lived processes (CGI), so it
+# is deliberately kept lean: no strict, no warnings, no Exporter, no parent,
+# no Carp. The only module loaded is XSLoader; URI::Escape is only loaded
+# when something needs it (see _original() below).
 
-use Carp ();
-use parent 'Exporter';
 use XSLoader;
 
 our $VERSION = '0.002000';
+XSLoader::load( 'URI::XSEscape', $VERSION );
 
-our @EXPORT_OK = qw{
-    %escapes
-    uri_escape
-    uri_escape_utf8
-    uri_unescape
-};
-
-my ($xs_uri_escape, $xs_uri_escape_utf8, $xs_uri_unescape);
-my ($orig_uri_escape, $orig_uri_escape_utf8, $orig_uri_unescape);
 our %escapes;
+my ($orig_escape, $orig_escape_utf8, $orig_unescape);
 
+# Poor man's Exporter: nothing is exported by default.
 sub import {
     my $class = shift;
-    if (grep +( $_ eq '%escapes' ), @_) {
-        _capture_uri_escape_orig();
+    my $caller = caller;
+    foreach my $name (@_) {
+        if ($name eq '%escapes') {
+            _original();
+            *{"${caller}::escapes"} = \%escapes;
+        }
+        elsif ($name eq 'uri_escape' || $name eq 'uri_escape_utf8' || $name eq 'uri_unescape') {
+            *{"${caller}::$name"} = \&{$name};
+        }
+        else {
+            require Carp;
+            Carp::croak(qq{"$name" is not exported by the $class module});
+        }
     }
-    $class->export_to_level(1, $class, @_);
 }
 
-sub _byte_escape {
-    my ($text) = @_;
-    utf8::is_utf8($text)
-        or return $xs_uri_escape->($text);
-
-    if ($text =~ /([^\x00-\xFF])/) {
-        Carp::croak(
-            sprintf "Can't escape \\x{%04X}, try uri_escape_utf8() instead",
-            ord $1
-        );
-    }
-
-    my $bytes = $text;
-    utf8::downgrade($bytes, 1);
-    return $xs_uri_escape->($bytes);
-}
-
-sub _capture_uri_escape_orig {
-    return if $orig_uri_escape && $orig_uri_escape_utf8 && $orig_uri_unescape;
+# Get hold of the real functions in URI::Escape, before we may replace them.
+sub _original {
+    return if $orig_escape;
     require URI::Escape;
-    $orig_uri_escape = \&URI::Escape::uri_escape;
-    $orig_uri_escape_utf8 = \&URI::Escape::uri_escape_utf8;
-    $orig_uri_unescape = \&URI::Escape::uri_unescape;
-    {
-        no warnings 'redefine';
-        *URI::XSEscape::escapes = \%URI::Escape::escapes;
-    }
+    $orig_escape      = \&URI::Escape::uri_escape;
+    $orig_escape_utf8 = \&URI::Escape::uri_escape_utf8;
+    $orig_unescape    = \&URI::Escape::uri_unescape;
+    *escapes = \%URI::Escape::escapes;
 }
 
-sub _uri_escape_wrapper {
-    my ($text, $patn) = @_;
+# Called from XS for the cases that are not handled in C.
+sub _escape_pattern      { _original(); return $orig_escape->(@_) }
+sub _escape_utf8_pattern { _original(); return $orig_escape_utf8->(@_) }
+sub _unescape_list       { _original(); return $orig_unescape->(@_) }
 
-    defined $text
-        or return undef;
-
-    @_ > 2
-        and Carp::croak("uri_escape called with too many arguments");
-
-    defined $patn
-        or return _byte_escape($text);
-
-    _capture_uri_escape_orig();
-    return $orig_uri_escape->($text, $patn);
+# Replace the functions in URI::Escape only if explicitly asked to:
+#   PERL_URI_XSESCAPE unset or 0 => no (default)
+#   PERL_URI_XSESCAPE=1          => yes
+if ($ENV{'PERL_URI_XSESCAPE'}) {
+    _original();
+    *URI::Escape::uri_escape      = \&uri_escape;
+    *URI::Escape::uri_escape_utf8 = \&uri_escape_utf8;
+    *URI::Escape::uri_unescape    = \&uri_unescape;
 }
-
-sub _uri_escape_utf8_wrapper {
-    my ($text, $more) = @_;
-    defined $text
-        or return undef;
-
-    @_ > 2
-        and Carp::croak("uri_escape called with too many arguments");
-
-    if (defined $more) {
-        _capture_uri_escape_orig();
-        return $orig_uri_escape_utf8->($text, $more);
-    }
-
-    utf8::encode($text);
-    return $xs_uri_escape->($text);
-}
-
-sub _uri_unescape_wrapper {
-    my ($text) = @_;
-
-    if ( @_ > 1 || wantarray ) {
-        _capture_uri_escape_orig();
-        return $orig_uri_unescape->(@_);
-    }
-
-    defined $text
-        or return undef;
-
-    return $xs_uri_unescape->($text);
-}
-
-XSLoader::load( 'URI::XSEscape', $VERSION );
-$xs_uri_escape = \&URI::XSEscape::uri_escape;
-$xs_uri_escape_utf8 = \&URI::XSEscape::uri_escape_utf8;
-$xs_uri_unescape = \&URI::XSEscape::uri_unescape;
-{
-    no warnings 'redefine';
-    *URI::XSEscape::uri_escape = \&_uri_escape_wrapper;
-    *URI::XSEscape::uri_escape_utf8 = \&_uri_escape_utf8_wrapper;
-    *URI::XSEscape::uri_unescape = \&_uri_unescape_wrapper;
-}
-
-eval {
-    # ENV{'PERL_URI_XSESCAPE'} = undef # yes
-    # ENV{'PERL_URI_XSESCAPE'} = 1     # yes
-    # ENV{'PERL_URI_XSESCAPE'} = 0     # no
-    if ( ! defined $ENV{'PERL_URI_XSESCAPE'} || $ENV{'PERL_URI_XSESCAPE'} ) {
-        _capture_uri_escape_orig();
-
-        *URI::Escape::uri_escape           = *URI::XSEscape::uri_escape;
-        *URI::Escape::uri_escape_utf8      = *URI::XSEscape::uri_escape_utf8;
-        *URI::Escape::uri_unescape         = *URI::XSEscape::uri_unescape;
-    }
-};
 
 1;
 
@@ -138,32 +67,59 @@ __END__
 
 =head1 NAME
 
-URI::XSEscape - Fast XS URI-escaping library, replacing L<URI::Escape>.
+URI::XSEscape - Fast XS URI-escaping library, compatible with C<encodeURIComponent> from L<URI::Escape::XS>.
 
 =head1 VERSION
 
 Version 0.002000
 
+=head1 FORK NOTICE
+
+This is a fork of L<https://github.com/gonzus/uri-xsescape>, kept for
+backward compatibility with C<encodeURIComponent> from L<URI::Escape::XS>.
+Escaping follows RFC 2396 ("mark" characters are left alone), not RFC 3986
+as L<URI::Escape> does. If you need the exact output of L<URI::Escape>, use
+that module or the upstream distribution instead.
+
+With a single argument, C<uri_escape> and C<uri_escape_utf8> do NOT escape:
+
+    A-Z a-z 0-9 - _ . ! ~ * ' ( )
+
+Everything else is escaped as C<%XX> (upper case hex digits), including:
+
+    space " # $ % & + , / : ; < = > ? @ [ \ ] ^ ` { | } and all bytes >= 0x80
+
+The only difference with L<URI::Escape> is that the latter also escapes
+C<! * ' ( )>.
+
 =head1 SYNOPSIS
 
-    # load once
-    use URI::XSEscape;
+    use URI::XSEscape qw(uri_escape uri_escape_utf8 uri_unescape);
 
-    # keep using URI::Escape as you wish
+    my $escaped   = uri_escape("a b!");        # "a%20b!"
+    my $unescaped = uri_unescape($escaped);    # "a b!"
+
+    # or, without importing anything
+    my $e = URI::XSEscape::uri_escape("a b!");
 
 =head1 DESCRIPTION
 
-By loading L<URI::XSEscape> anywhere, you replace any usage of
-L<URI::Escape> with a faster C implementation.
+Call the functions of L<URI::XSEscape> directly (or import them) to get
+a faster C implementation. With a single argument, C<uri_escape> and
+C<uri_escape_utf8> are compatible with C<encodeURIComponent> from
+L<URI::Escape::XS>: the characters C<! ' ( ) * - . _ ~> are not escaped.
+This differs from L<URI::Escape>, which escapes C<! ' ( ) *>.
 
-You can continue to use L<URI::Escape> and any other module that
-depends on it just like you did before. It's just faster now.
+By default L<URI::Escape> is left untouched. Only if the environment
+variable C<PERL_URI_XSESCAPE> is set to a true value, the methods in
+L<URI::Escape> will be overwritten with the ones in this module.
 
-When you have loaded L<URI::XSEscape>, you can control the
-overriding of L<URI::Escape>'s methods using the environment
-variable C<PERL_URI_XSESCAPE>.  Only if it is explicitly set to
-zero, the methods in L<URI::Escape> will not be overwritten.
-This is how the benchmark below is run.
+The module is meant for short-lived processes such as CGI: it loads
+nothing but L<XSLoader>. L<URI::Escape> is only loaded when it is really
+needed, that is, when C<uri_escape> or C<uri_escape_utf8> get a second
+argument (a pattern), when C<uri_unescape> is called with several
+arguments in list context, or when C<%escapes> is imported. In those cases
+the work is delegated to L<URI::Escape>.
 
 =head1 METHODS/ATTRIBUTES
 

@@ -15,6 +15,8 @@ WriteMakefile(
         'Data::Dumper'          => 0,
         'URI::Escape'           => 0,
         'URI::Escape::XS'       => 0,
+        'Test::Warnings'        => 0,
+        'Test::Fatal'           => 0,
     },
     AUTHOR         => [
         'Gonzalo Diethelm (gonzus@cpan.org)',

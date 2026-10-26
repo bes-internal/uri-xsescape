@@ -7,4 +7,6 @@ on test => sub {
     requires 'Test::More';
     requires 'URI::Escape';
     requires 'URI::Escape::XS';
+    requires 'Test::Warnings';
+    requires 'Test::Fatal';
 };

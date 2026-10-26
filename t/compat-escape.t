@@ -12,8 +12,9 @@ is uri_escape("|abcå"), "%7Cabc%E5";
 
 is uri_escape("abc", "b-d"), "a%62%63";
 
-# New escapes in RFC 3986
-is uri_escape("~*'()"), "~%2A%27%28%29";
+# We stay compatible with URI::Escape::XS::encodeURIComponent (RFC 2396),
+# so these are not escaped by default
+is uri_escape("~*'()"), "~*'()";
 is uri_escape("<\">"), "%3C%22%3E";
 
 is uri_escape(undef), undef;

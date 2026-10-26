@@ -1,31 +1,58 @@
 # NAME
 
-URI::XSEscape - Fast XS URI-escaping library, replacing [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape).
+URI::XSEscape - Fast XS URI-escaping library, compatible with `encodeURIComponent` from [URI::Escape::XS](https://metacpan.org/pod/URI%3A%3AEscape%3A%3AXS).
 
 # VERSION
 
 Version 0.002000
 
+# FORK NOTICE
+
+This is a fork of [gonzus/uri-xsescape](https://github.com/gonzus/uri-xsescape), kept for
+backward compatibility with `encodeURIComponent` from [URI::Escape::XS](https://metacpan.org/pod/URI%3A%3AEscape%3A%3AXS).
+Escaping follows RFC 2396 ("mark" characters are left alone), not RFC 3986
+as [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape) does. If you need the exact output of [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape), use
+that module or the upstream distribution instead.
+
+With a single argument, `uri_escape` and `uri_escape_utf8` do NOT escape:
+
+    A-Z a-z 0-9 - _ . ! ~ * ' ( )
+
+Everything else is escaped as `%XX` (upper case hex digits), including:
+
+    space " # $ % & + , / : ; < = > ? @ [ \ ] ^ ` { | } and all bytes >= 0x80
+
+The only difference with [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape) is that the latter also escapes
+`! * ' ( )`.
+
 # SYNOPSIS
 
-    # load once
-    use URI::XSEscape;
+    use URI::XSEscape qw(uri_escape uri_escape_utf8 uri_unescape);
 
-    # keep using URI::Escape as you wish
+    my $escaped   = uri_escape("a b!");        # "a%20b!"
+    my $unescaped = uri_unescape($escaped);    # "a b!"
+
+    # or, without importing anything
+    my $e = URI::XSEscape::uri_escape("a b!");
 
 # DESCRIPTION
 
-By loading [URI::XSEscape](https://metacpan.org/pod/URI%3A%3AXSEscape) anywhere, you replace any usage of
-[URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape) with a faster C implementation.
+Call the functions of [URI::XSEscape](https://metacpan.org/pod/URI%3A%3AXSEscape) directly (or import them) to get
+a faster C implementation. With a single argument, `uri_escape` and
+`uri_escape_utf8` are compatible with `encodeURIComponent` from
+[URI::Escape::XS](https://metacpan.org/pod/URI%3A%3AEscape%3A%3AXS): the characters `! ' ( ) * - . _ ~` are not escaped.
+This differs from [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape), which escapes `! ' ( ) *`.
 
-You can continue to use [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape) and any other module that
-depends on it just like you did before. It's just faster now.
+By default [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape) is left untouched. Only if the environment
+variable `PERL_URI_XSESCAPE` is set to a true value, the methods in
+[URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape) will be overwritten with the ones in this module.
 
-When you have loaded [URI::XSEscape](https://metacpan.org/pod/URI%3A%3AXSEscape), you can control the
-overriding of [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape)'s methods using the environment
-variable `PERL_URI_XSESCAPE`.  Only if it is explicitly set to
-zero, the methods in [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape) will not be overwritten.
-This is how the benchmark below is run.
+The module is meant for short-lived processes such as CGI: it loads
+nothing but [XSLoader](https://metacpan.org/pod/XSLoader). [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape) is only loaded when it is really
+needed, that is, when `uri_escape` or `uri_escape_utf8` get a second
+argument (a pattern), when `uri_unescape` is called with several
+arguments in list context, or when `%escapes` is imported. In those cases
+the work is delegated to [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape).
 
 # METHODS/ATTRIBUTES
 
