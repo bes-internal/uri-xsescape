@@ -1,4 +1,3 @@
-#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include "uri.h"
@@ -19,12 +18,67 @@
 
 static void fill_matrix(const Buffer* escape, char matrix[256][4]);
 
+size_t uri_encode_size(const char* src, size_t length)
+{
+    size_t s = 0;
+    size_t extra = 0;
+
+    for (s = 0; s < length; ++s) {
+        if (uri_encode_tbl[(unsigned char) src[s]]) {
+            extra += 2;
+        }
+    }
+    return length + extra;
+}
+
+size_t uri_encode_raw(const char* src, size_t length, char* tgt)
+{
+    size_t s = 0;
+    size_t t = 0;
+
+    for (s = 0; s < length; ++s) {
+        const char* v = uri_encode_tbl[(unsigned char) src[s]];
+
+        /* if current source character doesn't need to be encoded,
+           just copy it to target */
+        if (!v) {
+            tgt[t++] = src[s];
+            continue;
+        }
+
+        /* copy encoded character from our table: we used up 3 characters
+         * (%XY) in target and 1 character from source */
+        memcpy(tgt + t, v, 3);
+        t += 3;
+    }
+    return t;
+}
+
+size_t uri_decode_raw(const char* src, size_t length, char* tgt)
+{
+    size_t s = 0;
+    size_t t = 0;
+
+    while (s < length) {
+        if (src[s] == '%' && (length - s) >= 3) {
+            unsigned char hi = uri_decode_tbl[(unsigned char) src[s+1]];
+            unsigned char lo = uri_decode_tbl[(unsigned char) src[s+2]];
+            if (((hi | lo) & 0xF0) == 0) {
+                /* put a byte together from the next two hex digits;
+                 * we used up 3 characters (%XY) from source */
+                tgt[t++] = (char) MAKE_BYTE(hi, lo);
+                s += 3;
+                continue;
+            }
+        }
+        tgt[t++] = src[s++];
+    }
+    return t;
+}
+
 Buffer* uri_decode(Buffer* src, int length,
                    Buffer* tgt)
 {
-    int s = src->pos;
-    int t = tgt->pos;
-
     if (length < 0) {
         length = src->size;
     }
@@ -32,23 +86,11 @@ Buffer* uri_decode(Buffer* src, int length,
     /* check and maybe increase space in target */
     buffer_ensure_unused(tgt, length);
 
-    while (s < (src->pos + length)) {
-        if (src->data[s] == '%' &&
-            isxdigit(src->data[s+1]) &&
-            isxdigit(src->data[s+2])) {
-            /* put a byte together from the next two hex digits */
-            tgt->data[t++] = MAKE_BYTE(uri_decode_tbl[(int)src->data[s+1]],
-                                       uri_decode_tbl[(int)src->data[s+2]]);
-            /* we used up 3 characters (%XY) from source */
-            s += 3;
-        } else {
-            tgt->data[t++] = src->data[s++];
-        }
-    }
+    tgt->pos += (unsigned int) uri_decode_raw(src->data + src->pos, length,
+                                              tgt->data + tgt->pos);
+    src->pos += length;
 
     /* null-terminate target and return src as was left */
-    src->pos = s;
-    tgt->pos = t;
     buffer_terminate(tgt);
     return src;
 }
@@ -56,9 +98,6 @@ Buffer* uri_decode(Buffer* src, int length,
 Buffer* uri_encode(Buffer* src, int length,
                    Buffer* tgt)
 {
-    int s = src->pos;
-    int t = tgt->pos;
-
     if (length < 0) {
         length = src->size;
     }
@@ -66,29 +105,11 @@ Buffer* uri_encode(Buffer* src, int length,
     /* check and maybe increase space in target */
     buffer_ensure_unused(tgt, 3 * length);
 
-    while (s < (src->pos + length)) {
-        unsigned char u = (unsigned char) src->data[s];
-        char* v = uri_encode_tbl[(int)u];
-
-        /* if current source character doesn't need to be encoded,
-           just copy it to target*/
-        if (!v) {
-            tgt->data[t++] = src->data[s++];
-            continue;
-        }
-
-        /* copy encoded character from our table */
-        memcpy(tgt->data + t, v, 3);
-
-        /* we used up 3 characters (%XY) in target
-         * and 1 character from source */
-        t += 3;
-        ++s;
-    }
+    tgt->pos += (unsigned int) uri_encode_raw(src->data + src->pos, length,
+                                              tgt->data + tgt->pos);
+    src->pos += length;
 
     /* null-terminate target and return src as was left */
-    src->pos = s;
-    tgt->pos = t;
     buffer_terminate(tgt);
     return src;
 }

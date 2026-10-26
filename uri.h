@@ -5,7 +5,20 @@
  * Routines to URI encode and decode a string efficiently.
  */
 
+#include <stddef.h>
 #include "buffer.h"
+
+/*
+ * Raw routines, working on plain memory (no Buffer, no NUL terminator needed,
+ * no NUL terminator written). The caller owns all the memory:
+ *
+ * + uri_encode_size: how many bytes uri_encode_raw will write for this source.
+ * + uri_encode_raw: writes exactly uri_encode_size(src, length) bytes to tgt.
+ * + uri_decode_raw: writes at most length bytes to tgt and returns how many.
+ */
+size_t uri_encode_size(const char* src, size_t length);
+size_t uri_encode_raw(const char* src, size_t length, char* tgt);
+size_t uri_decode_raw(const char* src, size_t length, char* tgt);
 
 Buffer* uri_decode(Buffer* src, int length,
                    Buffer* tgt);
