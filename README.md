@@ -69,41 +69,109 @@ attributes are.
 
 # BENCHMARKS
 
-For the common case, which is calling `uri_escape` with a single
-argument, and calling `uri_unescape`, [URI::XSEscape](https://metacpan.org/pod/URI%3A%3AXSEscape) runs between
-25 and 34 times faster than [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape). The other cases are also
-faster, but the difference is not that noticeable.
+Measured with `tools/bench.pl` (set `BENCH_COUNT=-2` to run each case for 2
+CPU seconds), Perl 5.36.0 on Linux (WSL2), [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape) 5.19 and
+[URI::Escape::XS](https://metacpan.org/pod/URI%3A%3AEscape%3A%3AXS) 0.14. Absolute numbers change from one run and one machine to
+another; compare the ratios between rows of the same run.
 
-    $ PERL_URI_XSESCAPE=0 perl -Iblib/lib -Iblib/arch tools/bench.pl
-    URI::Escape 3.31 / URI::Escape::XS 0.13 / URI::XSEscape 0.000004
+For the common cases, which are calling `uri_escape` or `uri_unescape` with a
+single argument, this fork runs more than 80 times faster than
+[URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape) and 5 to 7 times faster than [URI::Escape::XS](https://metacpan.org/pod/URI%3A%3AEscape%3A%3AXS). `uri_escape_utf8` runs
+about 36 times faster than [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape) (there is no [URI::Escape::XS](https://metacpan.org/pod/URI%3A%3AEscape%3A%3AXS)
+equivalent to compare with). With a second argument
+(a pattern), the work is delegated to [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape), so there is no gain, and it
+is a little slower because of the extra call.
+
+Compared to the upstream distribution
+([gonzus/uri-xsescape](https://github.com/gonzus/uri-xsescape) at commit e34e9db, run with
+`PERL_URI_XSESCAPE=0`), same machine, same benchmark, in calls per second:
+
+| case              |    upstream |        this fork | this fork / upstream |
+|-------------------|------------:|-----------------:|---------------------:|
+| uri_escape        |   1,678,356 |        8,989,338 |                 5.4x |
+| uri_escape_utf8   |   2,075,799 |        3,058,342 |                 1.5x |
+| uri_unescape      |   2,272,120 |       14,369,594 |                 6.3x |
+| uri_escape_in     |     172,804 |          155,152 |                 0.9x |
+| uri_escape_not_in |      85,432 |           78,672 |                 0.9x |
+
+What makes the difference: no Perl wrapper around the XS functions, the result
+is written straight into the result SV with its exact size, and a call with a
+single scalar argument (`uri_escape($x)`, `uri_escape($h{k})`, ...) is compiled
+to one op, without a sub call. Calls through a code reference (`$f->($x)`) or
+with an array argument are normal calls and were 15% to 35% slower than that in my measurements.
+The two last rows are within the noise of the benchmark (both delegate to
+[URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape)).
+
+Note that `uri_escape` here follows `encodeURIComponent` and does not escape
+`! ' ( ) *`, so it does not return the same string as [URI::Escape](https://metacpan.org/pod/URI%3A%3AEscape) (it does
+return the same as [URI::Escape::XS](https://metacpan.org/pod/URI%3A%3AEscape%3A%3AXS)). See the fork notice above.
+
+Full output for upstream (built from commit e34e9db, running `tools/bench.pl`
+of this fork, which accepts `BENCH_COUNT`):
+
+    $ BENCH_COUNT=-2 PERL_URI_XSESCAPE=0 perl -Iblib/lib -Iblib/arch tools/bench.pl
+    URI::Escape 5.19 / URI::Escape::XS 0.14 / URI::XSEscape 0.002000
     -- uri_escape
-                        Rate     URI::Escape URI::Escape::XS   URI::XSEscape
-    URI::Escape       50839/s              --            -95%            -97%
-    URI::Escape::XS  961538/s           1791%              --            -47%
-    URI::XSEscape   1818182/s           3476%             89%              --
+                         Rate     URI::Escape   URI::XSEscape URI::Escape::XS
+    URI::Escape      113328/s              --            -93%            -94%
+    URI::XSEscape   1678356/s           1381%              --            -13%
+    URI::Escape::XS 1920357/s           1595%             14%              --
 
     -- uri_escape_in
-                        Rate     URI::Escape URI::Escape::XS   URI::XSEscape
-    URI::Escape     107991/s              --            -16%            -83%
-    URI::Escape::XS 129032/s             19%              --            -80%
-    URI::XSEscape   641026/s            494%            397%              --
+                        Rate   URI::XSEscape     URI::Escape URI::Escape::XS
+    URI::XSEscape   172804/s              --             -3%            -29%
+    URI::Escape     177680/s              3%              --            -27%
+    URI::Escape::XS 244537/s             42%             38%              --
 
     -- uri_escape_not_in
-                    Rate   URI::XSEscape     URI::Escape URI::Escape::XS
-    URI::XSEscape   39968/s              --            -11%            -37%
-    URI::Escape     45147/s             13%              --            -29%
-    URI::Escape::XS 63939/s             60%             42%              --
+                        Rate   URI::XSEscape     URI::Escape URI::Escape::XS
+    URI::XSEscape    85432/s              --             -6%            -33%
+    URI::Escape      90649/s              6%              --            -28%
+    URI::Escape::XS 126603/s             48%             40%              --
 
     -- uri_escape_utf8
-                    Rate   URI::Escape URI::XSEscape
-    URI::Escape     40519/s            --          -96%
-    URI::XSEscape 1098901/s         2612%            --
+                       Rate   URI::Escape URI::XSEscape
+    URI::Escape     85593/s            --          -96%
+    URI::XSEscape 2075799/s         2325%            --
 
     -- uri_unescape
-                        Rate     URI::Escape URI::Escape::XS   URI::XSEscape
-    URI::Escape       74019/s              --            -93%            -96%
-    URI::Escape::XS 1086957/s           1368%              --            -43%
-    URI::XSEscape   1923077/s           2498%             77%              --
+                         Rate     URI::Escape   URI::XSEscape URI::Escape::XS
+    URI::Escape      133877/s              --            -94%            -94%
+    URI::XSEscape   2272120/s           1597%              --             -5%
+    URI::Escape::XS 2394526/s           1689%              5%              --
+
+Full output for this fork:
+
+    $ BENCH_COUNT=-2 perl -Iblib/lib -Iblib/arch tools/bench.pl
+    URI::Escape 5.19 / URI::Escape::XS 0.14 / URI::XSEscape 0.002000
+    -- uri_escape
+                         Rate     URI::Escape URI::Escape::XS   URI::XSEscape
+    URI::Escape      106565/s              --            -94%            -99%
+    URI::Escape::XS 1645255/s           1444%              --            -82%
+    URI::XSEscape   8989338/s           8336%            446%              --
+
+    -- uri_escape_in
+                        Rate   URI::XSEscape     URI::Escape URI::Escape::XS
+    URI::XSEscape   155152/s              --            -15%            -38%
+    URI::Escape     181581/s             17%              --            -28%
+    URI::Escape::XS 252242/s             63%             39%              --
+
+    -- uri_escape_not_in
+                        Rate   URI::XSEscape     URI::Escape URI::Escape::XS
+    URI::XSEscape    78672/s              --            -12%            -39%
+    URI::Escape      89773/s             14%              --            -30%
+    URI::Escape::XS 127995/s             63%             43%              --
+
+    -- uri_escape_utf8
+                       Rate   URI::Escape URI::XSEscape
+    URI::Escape     84022/s            --          -97%
+    URI::XSEscape 3058342/s         3540%            --
+
+    -- uri_unescape
+                          Rate     URI::Escape URI::Escape::XS   URI::XSEscape
+    URI::Escape       134395/s              --            -94%            -99%
+    URI::Escape::XS  2068000/s           1439%              --            -86%
+    URI::XSEscape   14369594/s          10592%            595%              --
 
 # AUTHORS
 
