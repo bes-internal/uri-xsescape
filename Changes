@@ -1,3 +1,14 @@
+Unreleased
+            * Fork for backward compatibility with
+              URI::Escape::XS::encodeURIComponent (see README).
+            * Perl 5.14 or newer is required.
+            * Load only XSLoader; URI::Escape is loaded when needed.
+            * Write results directly into the result SV, with exact sizes.
+            * Calls with a single argument are compiled to one custom op.
+            * Decode with a table, never read past the end of the string.
+            * uri_unescape keeps characters in strings with the UTF-8 flag.
+            * Add fuzzy tests (t/40_fuzz.t).
+
 0.002000    2021-02-16
             * Teach encoder to accept numbers, and make tests use plain URI::Escape.
             * Fix encoding of upgraded strings.
