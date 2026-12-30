@@ -17,17 +17,23 @@ sub main {
 
 sub test_printable {
     my @strings = (
-        '',
-        'hello',
-        'gonzo & ale',
-        'I said this: you / them ~ us & me _will_ "do-it" NOW!',
-        'http://www.google.co.jp/search?q=小飼弾',
+        ['empty', ''],
+        ['ascii', 'hello'],
+        ['punct', 'gonzo & ale'],
+        ['sentence', 'I said this: you / them ~ us & me _will_ "do-it" NOW!'],
+        ['utf8 bytes', 'http://www.google.co.jp/search?q=小飼弾'],
+        ['wide kanji', "http://www.google.co.jp/search?q=\x{5C0F}\x{98FC}\x{5F3E}"],
+        ['latin1 byte', "\x{00E9}"],
+        ['latin1 upgraded', do { my $s = "\x{00E9}"; utf8::upgrade($s); $s }],
+        ['bmp symbol', "\x{263A}"],
+        ['emoji', "\x{1F600}"],
     );
-    foreach my $string (@strings) {
+    foreach my $case (@strings) {
+        my ($label, $string) = @$case;
         my $escaped = URI::XSEscape::uri_escape_utf8($string);
         my $wanted = do { my $b = $string; utf8::encode($b); URI::Escape::XS::encodeURIComponent($b) };
         is($escaped, $wanted,
-           "escaping of printable string [$string] works");
+           "escaping of printable string ($label) works");
     }
 }
 

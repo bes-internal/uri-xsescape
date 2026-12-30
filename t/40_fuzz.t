@@ -256,6 +256,60 @@ sub utf8_of {
     like($@, qr/must be a string or number/, '... says so');
     ok(!eval { uri_unescape({}); 1 }, 'reference croaks');
     ok(!eval { uri_escape('a', 'b', 'c'); 1 }, 'too many arguments');
+    ok(!eval { uri_escape(undef, 'a', 'b'); 1 }, 'too many arguments even with undef first arg');
+    like($@, qr/uri_escape called with too many arguments/, '... says so');
+    ok(!eval { uri_escape_utf8(undef, 'a', 'b'); 1 }, 'uri_escape_utf8 too many arguments even with undef first arg');
+    like($@, qr/uri_escape_utf8 called with too many arguments/, '... says so');
+}
+
+# Magical pattern argument, malformed UTF-8, and stack growth during FETCH
+{
+    package PatTie;
+    sub TIESCALAR { my ($c, $v) = @_; return bless { v => $v }, $c }
+    sub FETCH { return shift->{v} }
+
+    package GrowStack;
+    sub TIESCALAR { return bless { n => 100 }, shift }
+    sub consume { return scalar @_ }
+    sub FETCH {
+        my $s = shift;
+        $s->{n} = $s->{n} < 20000 ? $s->{n} * 2 : 20000;
+        my @a = (1) x $s->{n};
+        consume(@a);
+        return 'a b';
+    }
+    package main;
+
+    tie my $pat, 'PatTie', 'a-z';
+    is(uri_escape('abc', $pat), '%61%62%63', 'tied pattern argument to uri_escape');
+    is(uri_escape_utf8('abc', $pat), '%61%62%63', 'tied pattern argument to uri_escape_utf8');
+    tie my $up, 'PatTie', undef;
+    is(uri_escape('a b', $up), 'a%20b', 'tied undef pattern to uri_escape');
+    is(uri_escape_utf8('a b', $up), 'a%20b', 'tied undef pattern to uri_escape_utf8');
+
+    {
+        require Encode;
+        my $bad = "\xFF\xFE";
+        Encode::_utf8_on($bad);
+        no warnings 'utf8';
+        local $SIG{ALRM} = sub { die "TIMEOUT\n" };
+        alarm 2;
+        my $ok = eval { uri_escape($bad); 1 };
+        my $err = $@;
+        alarm 0;
+        ok(!$ok, 'malformed UTF-8 in uri_escape croaks without hanging');
+        unlike($err, qr/^TIMEOUT/, '... did not hang');
+        like($err, qr/Can't escape/, '... croaked with expected message');
+    }
+
+    tie my $grow, 'GrowStack';
+    my $ok = 1;
+    for my $i (1 .. 10) {
+        my $r1 = "pre$i:" . uri_escape($grow);
+        my $r2 = "pre$i:" . &uri_escape($grow);
+        $ok &&= $r1 eq "pre$i:a%20b" && $r2 eq "pre$i:a%20b";
+    }
+    ok($ok, 'stack activity inside FETCH does not corrupt result');
 }
 
 # Long strings, also bigger than any stack buffer

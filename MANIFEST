@@ -1,8 +1,5 @@
 escape.xs
-buffer.h
 Changes
-gmem.c
-gmem.h
 lib/URI/XSEscape.pm
 LICENSE
 Makefile.PL
@@ -13,7 +10,6 @@ README.md
 uri_tables.h
 uri.c
 uri.h
-tags
 t/env.t
 t/env_on.t
 t/10_basic.t
@@ -25,4 +21,6 @@ t/24_escape_uppercase.t
 t/compat-escape.t
 t/30_unescape.t
 t/40_fuzz.t
+t/50_lazy_load.t
+t/51_custom_op_and_fixes.t
 tools/bench.pl
