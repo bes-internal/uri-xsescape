@@ -7,19 +7,71 @@
 #include "uri.h"
 
 /*
- * Call a Perl sub in lib/URI/XSEscape.pm with exactly our own arguments;
+ * Look up the cached coderef for the real function in URI::Escape, loading
+ * URI::Escape lazily on first use. Calling it directly via call_sv() avoids
+ * an extra Perl wrapper frame on delegated calls.
+ */
+static SV* get_orig_cv(pTHX_ const char* varname)
+{
+    SV* sv = get_sv(varname, 0);
+    if (UNLIKELY(!sv || !SvROK(sv))) {
+        dSP;
+        ENTER;
+        SAVETMPS;
+        PUSHMARK(SP);
+        call_pv("URI::XSEscape::_original", G_VOID | G_DISCARD);
+        FREETMPS;
+        LEAVE;
+        sv = get_sv(varname, 0);
+        if (UNLIKELY(!sv || !SvROK(sv))) {
+            croak("URI::XSEscape internal error: failed to load URI::Escape");
+        }
+    }
+    return sv;
+}
+
+/*
+ * Call a cached URI::Escape coderef with exactly our own arguments;
  * its return values replace ours on the stack. Only to be used inside
  * PPCODE, and only for the rare cases that we do not handle in C.
  */
-#define FORWARD_ARGS(name, gimme) \
+#define FORWARD_ARGS(varname, gimme) \
     STMT_START { \
-        I32 i_; \
+        SV* cv_ = get_orig_cv(aTHX_ (varname)); \
+        SSize_t i_; \
+        SP = PL_stack_base + ax - 1; \
+        EXTEND(SP, items); \
         PUSHMARK(SP); \
         for (i_ = 0; i_ < items; ++i_) { \
             PUSHs(ST(i_)); \
         } \
         PUTBACK; \
-        call_pv(name, gimme); \
+        call_sv(cv_, gimme); \
+        SPAGAIN; \
+    } STMT_END
+
+static SV* nomg_copy_if_magic(pTHX_ SV* sv)
+{
+    if (SvGMAGICAL(sv)) {
+        SV* copy = sv_newmortal();
+        sv_setsv_flags(copy, sv, SV_NOSTEAL);
+        return copy;
+    }
+    return sv;
+}
+
+#define FORWARD_PATTERN(varname, s0, s1) \
+    STMT_START { \
+        SV* cv_ = get_orig_cv(aTHX_ (varname)); \
+        SV* a0_ = nomg_copy_if_magic(aTHX_ (s0)); \
+        SV* a1_ = nomg_copy_if_magic(aTHX_ (s1)); \
+        SP = PL_stack_base + ax - 1; \
+        EXTEND(SP, 2); \
+        PUSHMARK(SP); \
+        PUSHs(a0_); \
+        PUSHs(a1_); \
+        PUTBACK; \
+        call_sv(cv_, G_SCALAR); \
         SPAGAIN; \
     } STMT_END
 
@@ -57,33 +109,18 @@ static const char* bytes_of(pTHX_ SV* sv, STRLEN* len)
         const U8* end = p + *len;
         while (p < end) {
             STRLEN clen = 0;
-            UV c = utf8_to_uvchr_buf(p, end, &clen);
+            UV c = utf8n_to_uvchr(p, (STRLEN) (end - p), &clen, 0);
+            if (clen == 0 || clen == (STRLEN) -1 || clen > (STRLEN) (end - p)) {
+                p++;
+                continue;
+            }
             if (c > 0xFF) {
                 croak("Can't escape \\x{%04" UVXf "}, try uri_escape_utf8() instead", c);
             }
-            p += (clen ? clen : 1);
+            p += clen;
         }
         croak("Can't escape string, try uri_escape_utf8() instead");
     }
-    return SvPV_const(copy, *len);
-}
-
-/*
- * Get the UTF-8 encoded bytes of a string, without modifying it.
- * Get magic must have been called already.
- */
-static const char* utf8_bytes_of(pTHX_ SV* sv, STRLEN* len)
-{
-    SV* copy;
-    const char* str = SvPV_nomg_const(sv, *len);
-
-    if (SvUTF8(sv) || is_ascii(str, *len)) {
-        return str;
-    }
-
-    copy = sv_newmortal();
-    sv_setpvn(copy, str, *len);
-    sv_utf8_upgrade(copy);
     return SvPV_const(copy, *len);
 }
 
@@ -94,6 +131,15 @@ static const char* utf8_bytes_of(pTHX_ SV* sv, STRLEN* len)
  */
 static char* prepare_target(pTHX_ SV* tgt, STRLEN len)
 {
+    if (UNLIKELY(len == (STRLEN) -1)) {
+        croak("URI::XSEscape: string too long");
+    }
+    if (LIKELY(SvPOK(tgt) && !SvTHINKFIRST(tgt) && !SvOOK(tgt) && !SvMAGICAL(tgt))) {
+        if (LIKELY(SvLEN(tgt) > len)) {
+            return SvPVX(tgt);
+        }
+        return SvGROW(tgt, len + 1);
+    }
     sv_setpvn(tgt, "", 0);  /* also gets rid of copy-on-write */
     SvUTF8_off(tgt);
     return SvGROW(tgt, len + 1);
@@ -109,11 +155,33 @@ static void finish_target(pTHX_ SV* tgt, STRLEN len)
 static void escape_to(pTHX_ SV* tgt, const char* src, STRLEN slen)
 {
     STRLEN want = uri_encode_size(src, slen);
-    char* out = prepare_target(aTHX_ tgt, want);
-    STRLEN got = uri_encode_raw(src, slen, out);
-    if (got != want) {
-        croak("URI::XSEscape internal error: wrote %lu bytes instead of %lu",
-              (unsigned long) got, (unsigned long) want);
+    char* out;
+    STRLEN got;
+    if (UNLIKELY(want == (STRLEN) -1 || want < slen)) {
+        croak("URI::XSEscape: encoded string too long");
+    }
+    out = prepare_target(aTHX_ tgt, want);
+    got = uri_encode_raw(src, slen, out);
+    if (UNLIKELY(got != want)) {
+        croak("URI::XSEscape internal error: wrote %" UVuf " bytes instead of %" UVuf,
+              (UV) got, (UV) want);
+    }
+    finish_target(aTHX_ tgt, got);
+}
+
+static void escape_latin1_utf8_to(pTHX_ SV* tgt, const char* src, STRLEN slen)
+{
+    STRLEN want = uri_encode_latin1_utf8_size(src, slen);
+    char* out;
+    STRLEN got;
+    if (UNLIKELY(want == (STRLEN) -1 || want < slen)) {
+        croak("URI::XSEscape: encoded string too long");
+    }
+    out = prepare_target(aTHX_ tgt, want);
+    got = uri_encode_latin1_utf8_raw(src, slen, out);
+    if (UNLIKELY(got != want)) {
+        croak("URI::XSEscape internal error: wrote %" UVuf " bytes instead of %" UVuf,
+              (UV) got, (UV) want);
     }
     finish_target(aTHX_ tgt, got);
 }
@@ -126,7 +194,7 @@ static void do_escape(pTHX_ SV* tgt, SV* string)
 {
     STRLEN slen = 0;
     const char* sstr;
-    if (SvROK(string)) {
+    if (UNLIKELY(SvROK(string))) {
         croak("uri_escape's mandatory first argument must be a string or number");
     }
     sstr = bytes_of(aTHX_ string, &slen);
@@ -137,11 +205,15 @@ static void do_escape_utf8(pTHX_ SV* tgt, SV* string)
 {
     STRLEN slen = 0;
     const char* sstr;
-    if (SvROK(string)) {
+    if (UNLIKELY(SvROK(string))) {
         croak("uri_escape_utf8's mandatory first argument must be a string or number");
     }
-    sstr = utf8_bytes_of(aTHX_ string, &slen);
-    escape_to(aTHX_ tgt, sstr, slen);
+    sstr = SvPV_nomg_const(string, slen);
+    if (SvUTF8(string)) {
+        escape_to(aTHX_ tgt, sstr, slen);
+    } else {
+        escape_latin1_utf8_to(aTHX_ tgt, sstr, slen);
+    }
 }
 
 static void do_unescape(pTHX_ SV* tgt, SV* string)
@@ -150,7 +222,7 @@ static void do_unescape(pTHX_ SV* tgt, SV* string)
     const char* sstr;
     char* out;
     STRLEN got;
-    if (SvROK(string)) {
+    if (UNLIKELY(SvROK(string))) {
         croak("uri_unescape's mandatory first argument must be a string");
     }
     sstr = SvPV_nomg_const(string, slen);
@@ -158,9 +230,9 @@ static void do_unescape(pTHX_ SV* tgt, SV* string)
     /* a string with characters, not bytes, gives a string with characters */
     got = SvUTF8(string) ? uri_decode_utf8_raw(sstr, slen, out)
                          : uri_decode_raw(sstr, slen, out);
-    if (got > slen) {
-        croak("URI::XSEscape internal error: wrote %lu bytes for %lu",
-              (unsigned long) got, (unsigned long) slen);
+    if (UNLIKELY(got > slen)) {
+        croak("URI::XSEscape internal error: wrote %" UVuf " bytes for %" UVuf,
+              (UV) got, (UV) slen);
     }
     finish_target(aTHX_ tgt, got);
     if (SvUTF8(string)) {
@@ -173,17 +245,39 @@ static void do_unescape(pTHX_ SV* tgt, SV* string)
  * single op that does not need a sub call, nor arguments on the stack, nor
  * a new SV for the result. See ck_one_arg below.
  */
+#ifdef PERL_RC_STACK
+#define DEFINE_PP(name, func) \
+    static OP* name(pTHX) \
+    { \
+        dTARGET; \
+        SV* sv = *PL_stack_sp; \
+        SvGETMAGIC(sv); \
+        if (UNLIKELY(!SvOK(sv))) { \
+            rpp_replace_1_1(&PL_sv_undef); \
+        } else { \
+            if (UNLIKELY(sv == TARG)) { \
+                sv = sv_mortalcopy(sv); \
+            } \
+            func(aTHX_ TARG, sv); \
+            rpp_replace_1_1(TARG); \
+        } \
+        return NORMAL; \
+    }
+#else
 #define DEFINE_PP(name, func) \
     static OP* name(pTHX) \
     { \
         dSP; \
         dTARGET; \
         SV* sv = TOPs; \
-        SvGETMAGIC(sv); \
-        if (!SvOK(sv)) { \
+        if (UNLIKELY(SvGMAGICAL(sv))) { \
+            mg_get(sv); \
+            SPAGAIN; \
+        } \
+        if (UNLIKELY(!SvOK(sv))) { \
             SETs(&PL_sv_undef); \
         } else { \
-            if (sv == TARG) { \
+            if (UNLIKELY(sv == TARG)) { \
                 sv = sv_mortalcopy(sv); \
             } \
             func(aTHX_ TARG, sv); \
@@ -191,6 +285,7 @@ static void do_unescape(pTHX_ SV* tgt, SV* string)
         } \
         RETURN; \
     }
+#endif
 
 DEFINE_PP(pp_uri_escape, do_escape)
 DEFINE_PP(pp_uri_escape_utf8, do_escape_utf8)
@@ -235,8 +330,14 @@ static OP* ck_one_arg(pTHX_ OP* entersubop, Perl_ppaddr_t pp)
         return ck_entersub_args_list(entersubop);
     }
 
+    if (!(entersubop->op_flags & OPf_KIDS)) {
+        return ck_entersub_args_list(entersubop);
+    }
     pushop = cUNOPx(entersubop)->op_first;
     if (!OpHAS_SIBLING(pushop)) {
+        if (!(pushop->op_flags & OPf_KIDS)) {
+            return ck_entersub_args_list(entersubop);
+        }
         pushop = cUNOPx(pushop)->op_first;
     }
     aop = OpSIBLING(pushop);
@@ -290,7 +391,7 @@ static void setup_op(pTHX_ const char* sub, const char* desc,
     XopENTRY_set(xop, xop_class, OA_UNOP);
     Perl_custom_op_register(aTHX_ pp, xop);
     if (cv) {
-        cv_set_call_checker(cv, ck, (SV*) cv);
+        cv_set_call_checker(cv, ck, &PL_sv_undef);
     }
 }
 
@@ -311,59 +412,82 @@ BOOT:
 # through a reference, etc.
 
 void
-uri_escape(SV* string, ...)
+uri_escape(...)
   PREINIT:
     dXSTARG;
+    SV* string;
   PPCODE:
-    SvGETMAGIC(string);
-    if (!SvOK(string)) {
+    if (items == 0) {
         XSRETURN_UNDEF;
     }
     if (items > 2) {
         croak("uri_escape called with too many arguments");
     }
-    if (string == TARG) {
-        string = sv_mortalcopy(string);
-    }
-    if (items == 2 && SvOK(ST(1))) {
-        /* patterns have the semantics of URI::Escape, we leave them to it */
-        FORWARD_ARGS("URI::XSEscape::_escape_pattern", G_SCALAR);
-    } else {
-        do_escape(aTHX_ TARG, string);
-        XPUSHs(TARG);
-    }
-
-void
-uri_escape_utf8(SV* string, ...)
-  PREINIT:
-    dXSTARG;
-  PPCODE:
+    string = ST(0);
     SvGETMAGIC(string);
     if (!SvOK(string)) {
         XSRETURN_UNDEF;
     }
-    if (items > 2) {
-        croak("uri_escape called with too many arguments");
+    if (items == 2) {
+        SvGETMAGIC(ST(1));
+        if (SvOK(ST(1))) {
+            /* patterns have the semantics of URI::Escape, we leave them to it */
+            FORWARD_PATTERN("URI::XSEscape::_orig_escape", string, ST(1));
+            return;
+        }
     }
     if (string == TARG) {
         string = sv_mortalcopy(string);
     }
-    if (items == 2 && SvOK(ST(1))) {
-        FORWARD_ARGS("URI::XSEscape::_escape_utf8_pattern", G_SCALAR);
-    } else {
-        do_escape_utf8(aTHX_ TARG, string);
-        XPUSHs(TARG);
-    }
+    do_escape(aTHX_ TARG, string);
+    ST(0) = TARG;
+    XSRETURN(1);
 
 void
-uri_unescape(SV* string, ...)
+uri_escape_utf8(...)
   PREINIT:
     dXSTARG;
+    SV* string;
   PPCODE:
-    if (items > 1 && GIMME_V == G_ARRAY) {
+    if (items == 0) {
+        XSRETURN_UNDEF;
+    }
+    if (items > 2) {
+        croak("uri_escape_utf8 called with too many arguments");
+    }
+    string = ST(0);
+    SvGETMAGIC(string);
+    if (!SvOK(string)) {
+        XSRETURN_UNDEF;
+    }
+    if (items == 2) {
+        SvGETMAGIC(ST(1));
+        if (SvOK(ST(1))) {
+            FORWARD_PATTERN("URI::XSEscape::_orig_escape_utf8", string, ST(1));
+            return;
+        }
+    }
+    if (string == TARG) {
+        string = sv_mortalcopy(string);
+    }
+    do_escape_utf8(aTHX_ TARG, string);
+    ST(0) = TARG;
+    XSRETURN(1);
+
+void
+uri_unescape(...)
+  PREINIT:
+    dXSTARG;
+    SV* string;
+  PPCODE:
+    if (items == 0) {
+        XSRETURN_UNDEF;
+    }
+    if (items > 1 && GIMME_V == G_LIST) {
         /* unescaping a list, like URI::Escape does */
-        FORWARD_ARGS("URI::XSEscape::_unescape_list", G_ARRAY);
+        FORWARD_ARGS("URI::XSEscape::_orig_unescape", G_LIST);
     } else {
+        string = ST(0);
         SvGETMAGIC(string);
         if (!SvOK(string)) {
             XSRETURN_UNDEF;
@@ -372,5 +496,6 @@ uri_unescape(SV* string, ...)
             string = sv_mortalcopy(string);
         }
         do_unescape(aTHX_ TARG, string);
-        XPUSHs(TARG);
+        ST(0) = TARG;
+        XSRETURN(1);
     }

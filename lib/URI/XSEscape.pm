@@ -10,8 +10,7 @@ use XSLoader;
 our $VERSION = '0.002000';
 XSLoader::load( 'URI::XSEscape', $VERSION );
 
-our %escapes;
-my ($orig_escape, $orig_escape_utf8, $orig_unescape);
+our (%escapes, $_orig_escape, $_orig_escape_utf8, $_orig_unescape);
 
 # Poor man's Exporter: nothing is exported by default.
 sub import {
@@ -34,24 +33,20 @@ sub import {
 
 # Get hold of the real functions in URI::Escape, before we may replace them.
 sub _original {
-    return if $orig_escape;
+    return if $_orig_escape;
     require URI::Escape;
-    $orig_escape      = \&URI::Escape::uri_escape;
-    $orig_escape_utf8 = \&URI::Escape::uri_escape_utf8;
-    $orig_unescape    = \&URI::Escape::uri_unescape;
+    $_orig_escape      = \&URI::Escape::uri_escape;
+    $_orig_escape_utf8 = \&URI::Escape::uri_escape_utf8;
+    $_orig_unescape    = \&URI::Escape::uri_unescape;
     *escapes = \%URI::Escape::escapes;
 }
-
-# Called from XS for the cases that are not handled in C.
-sub _escape_pattern      { _original(); return $orig_escape->(@_) }
-sub _escape_utf8_pattern { _original(); return $orig_escape_utf8->(@_) }
-sub _unescape_list       { _original(); return $orig_unescape->(@_) }
 
 # Replace the functions in URI::Escape only if explicitly asked to:
 #   PERL_URI_XSESCAPE unset or 0 => no (default)
 #   PERL_URI_XSESCAPE=1          => yes
 if ($ENV{'PERL_URI_XSESCAPE'}) {
     _original();
+    local $^W = 0;
     *URI::Escape::uri_escape      = \&uri_escape;
     *URI::Escape::uri_escape_utf8 = \&uri_escape_utf8;
     *URI::Escape::uri_unescape    = \&uri_unescape;
