@@ -1,13 +1,36 @@
 Unreleased
             * Fork for backward compatibility with
               URI::Escape::XS::encodeURIComponent (see README).
-            * Perl 5.14 or newer is required.
+            * Perl 5.16 or newer is required (pad_alloc is exported since 5.15.1).
             * Load only XSLoader; URI::Escape is loaded when needed.
             * Write results directly into the result SV, with exact sizes.
             * Calls with a single argument are compiled to one custom op.
             * Decode with a table, never read past the end of the string.
             * uri_unescape keeps characters in strings with the UTF-8 flag.
             * Add fuzzy tests (t/40_fuzz.t).
+            * Do not force -std=c89 -pedantic in Makefile.PL (fixes build on
+              Perl 5.44 and newer).
+            * Fix infinite loop / OOB read in uri_escape() on malformed UTF-8.
+            * Check for size_t overflow in uri_encode_size() / prepare_target().
+            * Support PERL_RC_STACK and refresh stack pointer after SvGETMAGIC.
+            * Update ppport.h to 3.72 and fix CV refcount cycle in
+              cv_set_call_checker().
+            * Evaluate get-magic on the pattern argument and check argument
+              count before returning undef; use exact error message for
+              uri_escape_utf8().
+            * Silence redefine warnings under perl -w when PERL_URI_XSESCAPE=1.
+            * Remove unused legacy Buffer/gmem files and uri_state_tbl.
+            * Use G_LIST in uri_unescape(), sync META.* with Makefile.PL,
+              and add tests for lazy loading, custom ops, and fixes
+              (t/50_lazy_load.t, t/51_custom_op_and_fixes.t).
+            * Return undef for 0-argument calls (matching URI::Escape and
+              0.002000) and avoid double get-magic (FETCH) when forwarding
+              2-argument calls to URI::Escape.
+            * Optimize hot paths: reuse target SV without sv_setpvn(), use
+              compact tables and branchless size calculation, mark internal
+              C helpers hidden, skip SPAGAIN when non-magical, encode
+              Latin-1 strings to UTF-8 directly without a temporary SV copy,
+              and delegate pattern/list calls directly via call_sv().
 
 0.002000    2021-02-16
             * Teach encoder to accept numbers, and make tests use plain URI::Escape.
