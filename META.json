@@ -1,5 +1,5 @@
 {
-   "abstract" : "Fast XS URI-escaping library, replacing L<URI::Escape>.",
+   "abstract" : "Fast XS URI-escaping library, compatible with C<encodeURIComponent> from L<URI::Escape::XS>.",
    "author" : [
       "Gonzalo Diethelm (gonzus@cpan.org)"
    ],
@@ -33,13 +33,15 @@
       "runtime" : {
          "requires" : {
             "XSLoader" : "0",
-            "perl" : "5.014000"
+            "perl" : "5.016000"
          }
       },
       "test" : {
          "requires" : {
             "Data::Dumper" : "0",
+            "Test::Fatal" : "0",
             "Test::More" : "0",
+            "Test::Warnings" : "0",
             "URI::Escape" : "0",
             "URI::Escape::XS" : "0"
          }

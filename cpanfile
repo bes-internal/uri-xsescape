@@ -1,6 +1,6 @@
 on configure => sub {
     requires 'ExtUtils::MakeMaker';
-    requires 'perl', '5.014';
+    requires 'perl', '5.016';
 };
 
 on test => sub {
