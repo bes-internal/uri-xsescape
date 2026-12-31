@@ -1,7 +1,9 @@
 {
    "abstract" : "Fast XS URI-escaping library, compatible with C<encodeURIComponent> from L<URI::Escape::XS>.",
    "author" : [
-      "Gonzalo Diethelm (gonzus@cpan.org)"
+      "Vladimir Varlamov (bes.internal@gmail.com)",
+      "Gonzalo Diethelm (gonzus@cpan.org)",
+      "Sawyer X (xsawyerx@cpan.org)"
    ],
    "dynamic_config" : 0,
    "generated_by" : "ExtUtils::MakeMaker version 7.62, CPAN::Meta::Converter version 2.150010",
@@ -38,7 +40,6 @@
       },
       "test" : {
          "requires" : {
-            "Data::Dumper" : "0",
             "Test::Fatal" : "0",
             "Test::More" : "0",
             "Test::Warnings" : "0",
@@ -51,9 +52,10 @@
    "resources" : {
       "repository" : {
          "type" : "git",
-         "web" : "https://github.com/gonzus/uri-xsescape"
+         "url" : "https://github.com/bes-internal/uri-xsescape.git",
+         "web" : "https://github.com/bes-internal/uri-xsescape"
       }
    },
-   "version" : "0.002000",
+   "version" : "0.9",
    "x_serialization_backend" : "JSON::PP version 4.06"
 }

@@ -12,14 +12,15 @@ WriteMakefile(
     },
     TEST_REQUIRES  => {
         'Test::More'            => 0,
-        'Data::Dumper'          => 0,
         'URI::Escape'           => 0,
         'URI::Escape::XS'       => 0,
         'Test::Warnings'        => 0,
         'Test::Fatal'           => 0,
     },
     AUTHOR         => [
+        'Vladimir Varlamov (bes.internal@gmail.com)',
         'Gonzalo Diethelm (gonzus@cpan.org)',
+        'Sawyer X (xsawyerx@cpan.org)',
     ],
     LIBS           => [''],
     INC            => '-I.',
@@ -29,8 +30,8 @@ WriteMakefile(
         resources   => {
             repository => {
                 type => 'git',
-                url  => 'git@github.com:gonzus/uri-xsescape',
-                web  => 'https://github.com/gonzus/uri-xsescape',
+                url  => 'https://github.com/bes-internal/uri-xsescape.git',
+                web  => 'https://github.com/bes-internal/uri-xsescape',
             },
         },
     },

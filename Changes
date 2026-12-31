@@ -1,4 +1,4 @@
-Unreleased
+0.9         2026-12-31
             * Fork for backward compatibility with
               URI::Escape::XS::encodeURIComponent (see README).
             * Perl 5.16 or newer is required (pad_alloc is exported since 5.15.1).
@@ -31,6 +31,13 @@ Unreleased
               C helpers hidden, skip SPAGAIN when non-magical, encode
               Latin-1 strings to UTF-8 directly without a temporary SV copy,
               and delegate pattern/list calls directly via call_sv().
+            * Fix taint propagation and sticky/laundered taint on reused
+              TARG and forwarded magical arguments under perl -T.
+            * Add taint tests (t/52_taint.t) and exhaustive edge-case tests
+              (t/53_edge_cases.t); remove obsolete bin/release.sh, unused
+              Data::Dumper test dep, and stray debug print in t/24.
+            * Clarify non-backward-compatible fork notice, repository URL,
+              and authors in README.md, POD, Makefile.PL, and META.*.
 
 0.002000    2021-02-16
             * Teach encoder to accept numbers, and make tests use plain URI::Escape.
