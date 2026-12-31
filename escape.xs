@@ -55,6 +55,9 @@ static SV* nomg_copy_if_magic(pTHX_ SV* sv)
     if (SvGMAGICAL(sv)) {
         SV* copy = sv_newmortal();
         sv_setsv_flags(copy, sv, SV_NOSTEAL);
+        if (UNLIKELY(TAINTING_get && SvTAINTED(sv))) {
+            SvTAINTED_on(copy);
+        }
         return copy;
     }
     return sv;
@@ -186,6 +189,17 @@ static void escape_latin1_utf8_to(pTHX_ SV* tgt, const char* src, STRLEN slen)
     finish_target(aTHX_ tgt, got);
 }
 
+static void propagate_taint(pTHX_ SV* tgt, SV* src)
+{
+    if (UNLIKELY(TAINTING_get)) {
+        if (SvTAINTED(src)) {
+            SvTAINTED_on(tgt);
+        } else {
+            SvTAINTED_off(tgt);
+        }
+    }
+}
+
 /*
  * These take the argument after get magic and a check for undef; the
  * argument must not be the target.
@@ -199,6 +213,7 @@ static void do_escape(pTHX_ SV* tgt, SV* string)
     }
     sstr = bytes_of(aTHX_ string, &slen);
     escape_to(aTHX_ tgt, sstr, slen);
+    propagate_taint(aTHX_ tgt, string);
 }
 
 static void do_escape_utf8(pTHX_ SV* tgt, SV* string)
@@ -214,6 +229,7 @@ static void do_escape_utf8(pTHX_ SV* tgt, SV* string)
     } else {
         escape_latin1_utf8_to(aTHX_ tgt, sstr, slen);
     }
+    propagate_taint(aTHX_ tgt, string);
 }
 
 static void do_unescape(pTHX_ SV* tgt, SV* string)
@@ -238,6 +254,7 @@ static void do_unescape(pTHX_ SV* tgt, SV* string)
     if (SvUTF8(string)) {
         SvUTF8_on(tgt);
     }
+    propagate_taint(aTHX_ tgt, string);
 }
 
 /*

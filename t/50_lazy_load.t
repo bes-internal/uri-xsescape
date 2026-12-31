@@ -5,7 +5,7 @@ use warnings;
 # pulls in Exporter and Carp on its own.
 my (%after_load, %after_fast_calls, %fast_results);
 BEGIN {
-    $ENV{PERL_URI_XSESCAPE} = 0;
+    delete $ENV{PERL_URI_XSESCAPE};
     require URI::XSEscape;
     URI::XSEscape->import(qw(uri_escape uri_escape_utf8 uri_unescape));
 
@@ -59,9 +59,11 @@ ok(!$after_fast_calls{'Carp.pm'},       'Carp stays unloaded after fast calls');
 ok(!eval { URI::XSEscape->import('no_such_func'); 1 }, 'unknown export croaks');
 like($@, qr/^"no_such_func" is not exported by the URI::XSEscape module/, '... says so');
 
-# Pattern argument lazily loads URI::Escape
+# Pattern argument lazily loads URI::Escape without overriding it
 is(URI::XSEscape::uri_escape('abc', 'a-z'), '%61%62%63', 'pattern call delegates to URI::Escape');
 ok($INC{'URI/Escape.pm'}, 'URI::Escape is now loaded after pattern call');
+isnt(\&URI::Escape::uri_escape, \&URI::XSEscape::uri_escape,
+    'URI::Escape::uri_escape is not overridden when PERL_URI_XSESCAPE is unset');
 
 # Importing %escapes works and populates the hash
 {

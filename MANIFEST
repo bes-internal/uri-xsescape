@@ -1,5 +1,6 @@
 escape.xs
 Changes
+cpanfile
 lib/URI/XSEscape.pm
 LICENSE
 Makefile.PL
@@ -23,4 +24,6 @@ t/30_unescape.t
 t/40_fuzz.t
 t/50_lazy_load.t
 t/51_custom_op_and_fixes.t
+t/52_taint.t
+t/53_edge_cases.t
 tools/bench.pl
